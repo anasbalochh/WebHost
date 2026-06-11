@@ -1,0 +1,11 @@
+node_modules/
+dist/
+build/
+.env
+*.log
+data/
+nginx/sites/*.conf
+!nginx/sites/.gitkeep
+.DS_Store
+.vscode/
+.idea/

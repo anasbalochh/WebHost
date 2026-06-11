@@ -1,0 +1,85 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: minihost-db
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=postgres
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./backend/initdb:/docker-entrypoint-initdb.d:ro
+    networks:
+      - minihost_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  git-deploy:
+    build: ./docker/git-deploy
+    image: minihost-git-deploy:latest
+    command: ["true"]
+    restart: "no"
+
+  backend:
+    build: ./backend
+    container_name: minihost-backend
+    restart: unless-stopped
+    environment:
+      - PORT=4000
+      - JWT_SECRET=380de01d9013ded4da0667369c897678527e3b1af8e0b7e22742e6585bd075e3418879ce37f529a422f9703bc0766c3b
+      # Uses the bundled local Postgres (service "db"). To use Supabase instead,
+      # set DATABASE_URL to your Supabase pooler URI and change DB_SSL to true.
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/postgres
+      - DB_SSL=false
+      - NGINX_SITES_DIR=/nginx-sites
+      - NGINX_CONTAINER=minihost-nginx
+      - DOCKER_NETWORK=minihost_net
+    volumes:
+      - nginx_sites:/nginx-sites
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - minihost_net
+    ports:
+      - "4000:4000"
+    depends_on:
+      git-deploy:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    container_name: minihost-frontend
+    restart: unless-stopped
+    environment:
+      - VITE_API_URL=http://localhost:4000
+    ports:
+      - "3000:80"
+    networks:
+      - minihost_net
+    depends_on:
+      - backend
+
+  nginx:
+    build: ./nginx
+    container_name: minihost-nginx
+    restart: unless-stopped
+    volumes:
+      - nginx_sites:/etc/nginx/conf.d/sites
+    ports:
+      - "8081:80"
+    networks:
+      - minihost_net
+
+volumes:
+  nginx_sites:
+  db_data:
+
+networks:
+  minihost_net:
+    name: minihost_net
+    driver: bridge
